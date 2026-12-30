@@ -1,7 +1,7 @@
 {
   "api": "https://jimbocho-search.likerland.workers.dev",
-  "generatedAt": "2026-12-29T10:21:44.028Z",
-  "totalBooks": 463954,
+  "generatedAt": "2026-12-30T10:13:21.174Z",
+  "totalBooks": 463957,
   "datasets": [
     {
       "id": "3ook",
@@ -16,7 +16,7 @@
       "region": "香港",
       "year": null,
       "adapter": "3ook",
-      "count": 2786,
+      "count": 2789,
       "files": {
         "index": [
           "3ook.index.0.json"
@@ -33,16 +33,16 @@
           "file": "cache/3ook-feed.json",
           "quarter": "",
           "language": "",
-          "count": 2786
+          "count": 2789
         }
       ],
       "stats": {
-        "withIsbn": 1693,
+        "withIsbn": 1696,
         "classifications": 0,
-        "publishers": 208,
+        "publishers": 211,
         "languages": {
-          "zh": 2494,
-          "en": 95,
+          "zh": 2496,
+          "en": 96,
           "ja": 2,
           "und": 1
         },
@@ -74,7 +74,7 @@
         ],
         "topClassifications": []
       },
-      "importedAt": "2026-12-29T10:21:44.020Z"
+      "importedAt": "2026-12-30T10:13:21.173Z"
     },
     {
       "id": "kubrick",
@@ -3496,18 +3496,18 @@
   "coversFound": 95064,
   "db": {
     "file": "books.db",
-    "bytes": 519757824,
-    "md5": "5c2970590c4ebbc5008c9467d9fcebbc",
+    "bytes": 519761920,
+    "md5": "f7f27f932eb872cdc79584993eda0963",
     "pageSize": 4096,
     "chunkBytes": 32768,
     "maxReadBytes": 262144,
-    "pages": 126894,
+    "pages": 126895,
     "probe": {
       "rowid": 1,
       "id": "3ook:0x72975656955cc29df8ccfd0d0fe82e643d79663f"
     },
-    "builtAt": "2026-12-29T10:22:55.963Z",
-    "url": "https://db.jimbocho.app/books-5c297059.db"
+    "builtAt": "2026-12-30T10:14:12.139Z",
+    "url": "https://db.jimbocho.app/books-f7f27f93.db"
   },
   "firstPage": {
     "file": "firstpage.json",
@@ -4323,7 +4323,7 @@
   "facetLists": {
     "dir": "facet/",
     "counts": {
-      "publisher": 38789,
+      "publisher": 38790,
       "classification": 1197
     }
   },
