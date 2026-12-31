@@ -4312,7 +4312,7 @@
     if (none && Shelf.signedIn()) none.addEventListener('click', function (e) {
       e.preventDefault();
       var job = scan.job;
-      scan.view = window.ShelfScan.on('view', 'none', scan.view);
+      scan.view = scanStep('view', 'none', scan.view);
       scan.busy = '正在查找這本書的資料…';
       redrawScan();
       lookOutside(scan.read).then(function (books) {
@@ -4519,24 +4519,45 @@
     });
   }
 
+  /* The steps of a scan are in shelf-scan.js. The browser may still hold one
+     from before it had them, or have failed to load it, and the page has to
+     work all the same: what each event leads to is here too. test:states holds
+     both to EVENTS and START. */
+  var SCAN_START = { strip: 'pending', book: 'looking' };
+  var SCAN_STEPS = {
+    view: { photo: 'busy', none: 'busy', shelf: 'books', several: 'which', lost: 'lost', cut: 'strips', open: 'intro' },
+    strip: { take: 'done', skip: 'skipped', undo: 'pending' },
+    book: { find: 'looking', found: '', unfound: 'failed', save: 'saving', saved: '', unsaved: 'unsaved' }
+  };
+
+  function scanStart(kind) {
+    var from = window.ShelfScan && window.ShelfScan.START;
+    return from ? from[kind] : SCAN_START[kind];
+  }
+
+  function scanStep(kind, event, now) {
+    var steps = window.ShelfScan;
+    return steps && typeof steps.on === 'function' ? steps.on(kind, event, now) : SCAN_STEPS[kind][event];
+  }
+
   /** Saves a book off the shelf that Open Library knows, and ticks it. */
   function addOutside(book) {
     var given = book.outside[book.edition || 0];
-    book.state = window.ShelfScan.on('book', 'save', book.state);
+    book.state = scanStep('book', 'save', book.state);
     renderFound();
     Market.addBook(given).then(function (row) {
-      if (!row) { book.state = window.ShelfScan.on('book', 'saved', book.state); return; }
+      if (!row) { book.state = scanStep('book', 'saved', book.state); return; }
       book.rows = [mapSqlRow(row)];
       book.pick = 0;
       book.on = book.sure = true;
-      book.state = window.ShelfScan.on('book', 'saved', book.state);
-    }, function () { book.state = window.ShelfScan.on('book', 'unsaved', book.state); }).then(renderFound);
+      book.state = scanStep('book', 'saved', book.state);
+    }, function () { book.state = scanStep('book', 'unsaved', book.state); }).then(renderFound);
   }
 
   function lookAgain(book, text) {
     if (!text.trim()) return;
     book.typed = text;
-    book.state = window.ShelfScan.on('book', 'find', book.state);
+    book.state = scanStep('book', 'find', book.state);
     renderFound();
     findTyped(text).then(function (rows) {
       book.rows = rows;
@@ -4547,8 +4568,8 @@
     }).then(function (books) {
       book.outside = books;
       book.edition = 0;
-      book.state = window.ShelfScan.on('book', 'found', book.state);
-    }, function () { book.state = window.ShelfScan.on('book', 'unfound', book.state); }).then(renderFound);
+      book.state = scanStep('book', 'found', book.state);
+    }, function () { book.state = scanStep('book', 'unfound', book.state); }).then(renderFound);
   }
 
   function scanWorkHtml() {
@@ -4720,7 +4741,7 @@
     if (ocrButton) ocrButton.addEventListener('click', readStrip);
 
     document.getElementById('scan-skip').addEventListener('click', function () {
-      strip.state = window.ShelfScan.on('strip', 'skip', strip.state);
+      strip.state = scanStep('strip', 'skip', strip.state);
       advance();
     });
 
@@ -4728,7 +4749,7 @@
     if (undo) {
       undo.addEventListener('click', function () {
         if (strip.book) Shelf.remove(strip.book.id);
-        strip.state = window.ShelfScan.on('strip', 'undo', strip.state);
+        strip.state = scanStep('strip', 'undo', strip.state);
         strip.book = null;
         renderScan();
       });
@@ -4800,7 +4821,7 @@
     if (!row) return;
     var strip = scan.strips[scan.current];
     if (!Shelf.add(row.id)) return;
-    strip.state = window.ShelfScan.on('strip', 'take', strip.state);
+    strip.state = scanStep('strip', 'take', strip.state);
     strip.book = row;
     scan.taken.push(row.id);
     advance();
@@ -5018,7 +5039,7 @@
     var job = ++scan.job;
     var current = function () { return job === scan.job; };
     Object.assign(scan, {
-      view: window.ShelfScan.on('view', 'photo', scan.view), busy: '正在處理照片…', note: '', signIn: false, thumb: '', photo: null, prepared: null,
+      view: scanStep('view', 'photo', scan.view), busy: '正在處理照片…', note: '', signIn: false, thumb: '', photo: null, prepared: null,
       books: [], strips: [], read: null, rows: [], outside: [], given: null, saved: false, saving: false,
       selling: {}, taken: [], sells: {},
     });
@@ -5055,7 +5076,7 @@
   }
 
   function showLost(note) {
-    scan.view = window.ShelfScan.on('view', 'lost', scan.view);
+    scan.view = scanStep('view', 'lost', scan.view);
     scan.note = note;
     redrawScan();
   }
@@ -5134,15 +5155,15 @@
         if (match.sure) return openFound(match.rows[0]);
         if (!match.rows.length) return showNew(reads[0], match.outside);
         scan.rows = match.rows;
-        scan.view = window.ShelfScan.on('view', 'several', scan.view);
+        scan.view = scanStep('view', 'several', scan.view);
         redrawScan();
       });
     }
 
     scan.books = reads.map(function (read) {
-      return { read: read, rows: [], pick: 0, sure: false, on: false, state: window.ShelfScan.START.book };
+      return { read: read, rows: [], pick: 0, sure: false, on: false, state: scanStart('book') };
     });
-    scan.view = window.ShelfScan.on('view', 'shelf', scan.view);
+    scan.view = scanStep('view', 'shelf', scan.view);
     redrawScan();
     findSelling();
 
@@ -5155,8 +5176,8 @@
         book.rows = match.rows;
         book.outside = match.outside;
         book.sure = book.on = match.sure;
-        book.state = window.ShelfScan.on('book', 'found', book.state);
-      }, function () { book.state = window.ShelfScan.on('book', 'unfound', book.state); }).then(function () {
+        book.state = scanStep('book', 'found', book.state);
+      }, function () { book.state = scanStep('book', 'unfound', book.state); }).then(function () {
         if (current()) renderFound();
         return work();
       });
@@ -5170,7 +5191,7 @@
    * camera was opened from.
    */
   function openFound(row) {
-    scan.view = window.ShelfScan.on('view', 'open', scan.view);
+    scan.view = scanStep('view', 'open', scan.view);
     if (el.scan.hidden) return;
     if (canList()) Market.photographed(row.id);
     history.replaceState(null, '', BookUrl.href(row));
@@ -5238,7 +5259,7 @@
     scan.rows = [];
     scan.outside = books;
     scan.given = books.length === 1 && read.isbn ? books[0] : null;
-    scan.view = window.ShelfScan.on('view', 'lost', scan.view);
+    scan.view = scanStep('view', 'lost', scan.view);
     redrawScan();
   }
 
@@ -5262,11 +5283,13 @@
 
   function cutStrips() {
     scan.strips = window.ShelfScan.split(scan.prepared, { sensitivity: scan.sensitivity }).map(function (strip) {
+      // A shelf-scan.js from before START cuts them without a state.
+      if (!strip.state) strip.state = scanStart('strip');
       strip.book = null;
       strip.candidates = null;
       return strip;
     });
-    scan.view = window.ShelfScan.on('view', 'cut', scan.view);
+    scan.view = scanStep('view', 'cut', scan.view);
     scan.current = scan.strips.length ? 0 : -1;
     scan.note = scan.strips.length
       ? ''

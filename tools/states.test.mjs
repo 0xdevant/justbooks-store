@@ -186,8 +186,9 @@ const raw = [];
 const said = [];
 for (const file of ['site/app.js', 'site/market.js']) {
   const text = read(file);
-  for (const [, kind, event, now] of text.matchAll(/ShelfScan\.on\('(\w+)', '(\w+)', ([\w.]+)\)/g)) said.push([kind, event, now]);
-  for (const [line] of text.matchAll(/^.*\b(\w+\.state|scan\.view) = (?!window\.ShelfScan\.on\().*$/gm)) raw.push(line.trim());
+  for (const [, kind, event, now] of text.matchAll(/\bscanStep\('(\w+)', '(\w+)', ([\w.]+)\)/g)) said.push([kind, event, now]);
+  for (const [, event, now] of text.matchAll(/\bcoverStep\('(\w+)', ([\w.]+)\)/g)) said.push(['cover', event, now]);
+  for (const [line] of text.matchAll(/^.*\b(\w+\.state|scan\.view) = (?!(scanStep|coverStep|scanStart)\().*$/gm)) raw.push(line.trim());
 }
 const unheard = said.filter(([kind, event]) => !EVENTS[kind] || !EVENTS[kind][event]);
 check('app.js and market.js name events there are', said.length > 0 && !unheard.length, unheard);
@@ -196,6 +197,95 @@ check('and every one of them', !silent.length, silent);
 // Lines of a list: one whose ISBN is lost, and what the API answered.
 is('no state of theirs is set otherwise', raw.sort(), ["row.state = 'error';", 'row.state = result.state;']);
 
+/* ---- files of two versions at once ---- */
+// The browser may hold an older shelf-scan.js or book-list.js than app.js and
+// market.js. These run the helpers as they are written there, as plain scripts.
+/** A function or a variable of a file's own, as text. */
+const piece = (file, name) => new RegExp('\\n  (function ' + name + '\\([\\s\\S]*?\\n  \\}|var ' + name + ' = (.*;|\\{\\n[\\s\\S]*?\\n  \\};))(?=\\n)').exec(read(file))[0];
+const APP = ['SCAN_START', 'SCAN_STEPS', 'scanStart', 'scanStep', 'cutStrips'];
+const MARKET = ['COVER_START', 'COVER_STEPS', 'coverStart', 'coverStep', 'lineSettled'];
+/** A page with these scripts, in this order, and then those helpers. */
+function page(scripts, file, names) {
+  const errors = [];
+  const box = vm.createContext({ console: { error: (text) => errors.push(text) } });
+  box.window = box;
+  for (const script of scripts) vm.runInContext(script, box);
+  vm.runInContext(names.map((name) => piece(file, name)).join('\n'), box);
+  return { box, errors, run: (code) => JSON.parse(JSON.stringify(vm.runInContext(code, box))) };
+}
+const NOW = read('site/shelf-scan.js');
+// What the one before had of this: no steps, and strips without a state.
+const BEFORE = 'window.ShelfScan = { split: function () { return [{ index: 0 }, { index: 1 }]; } };';
+const versions = { now: [NOW], before: [BEFORE], 'not loaded': [] };
+
+const plain = page([NOW, read('site/book-list.js')], 'site/market.js', MARKET);
+check('both files are plain scripts too', plain.run("[typeof ShelfScan.on, ShelfScan.START.strip, typeof BookList.settled, typeof module]").join() === 'function,pending,function,undefined');
+
+const fallback = { ...page([], 'site/app.js', APP).run('SCAN_STEPS'), cover: page([], 'site/market.js', MARKET).run('COVER_STEPS') };
+const leads = (kind) => Object.fromEntries(Object.entries(EVENTS[kind]).map(([event, e]) => [event, e.to]).sort());
+const astray = Object.keys(fallback).filter((kind) => !same(Object.fromEntries(Object.entries(fallback[kind]).sort()), leads(kind)));
+check('what app.js and market.js fall back on leads where EVENTS does', same(Object.keys(fallback).sort(), ['book', 'cover', 'strip', 'view']) && !astray.length, astray);
+is('and starts where START does', [page([], 'site/app.js', APP).run('SCAN_START'), page([], 'site/market.js', MARKET).run('COVER_START')], [{ strip: START.strip, book: START.book }, START.cover]);
+
+for (const [version, scripts] of Object.entries(versions)) {
+  const app = page(scripts, 'site/app.js', APP);
+  const market = page(scripts, 'site/market.js', MARKET);
+  const got = [
+    app.run("[scanStart('strip'), scanStart('book'), scanStep('book', 'save', ''), scanStep('book', 'found', 'saving'), scanStep('view', 'cut', 'busy'), scanStep('strip', 'undo', 'done')]"),
+    market.run("[coverStart(), coverStep('unnumbered', 'ready'), coverStep('read', 'saved'), coverStep('sent', 'check')]"),
+  ];
+  check('a scan goes the same way with shelf-scan.js ' + version, same(got, [['pending', 'looking', 'saving', '', 'strips', 'pending'], ['ready', 'look', 'check', 'saved']]) &&
+    !app.errors.length && !market.errors.length, [got, app.errors, market.errors]);
+  // Two answers that cross, as above, each through the page's own helper.
+  const crossed = app.run("['save', 'find', 'found', 'unsaved'].reduce(function (all, event) { return all.concat(scanStep('book', event, all[all.length - 1])); }, [''])");
+  check('and so do two answers that cross', same(crossed, ['', 'saving', 'looking', '', 'unsaved']) && !app.errors.length, crossed);
+}
+const cut = (scripts) => {
+  const app = page(scripts, 'site/app.js', APP);
+  vm.runInContext("var drawn = 0; function renderScan() { drawn++; } var scan = { view: 'busy', prepared: { gray: [], width: 9, height: 9 }, sensitivity: 1 };", app.box);
+  return app.run('cutStrips(); [scan.strips.map(function (s) { return [s.state, s.book, s.candidates]; }), scan.view, scan.current, drawn]');
+};
+const spines = [[['pending', null, null], ['pending', null, null]], 'strips', 0, 1];
+is('a photo is cut into strips still to be answered, by an older shelf-scan.js', cut([BEFORE]), spines);
+// This one's splitter and canvas are not here: a stand-in for each.
+is('and by this one', cut(["function splitSpines() { return { strips: [{ x0: 0, x1: 4, width: 4 }, { x0: 4, x1: 9, width: 5 }] }; }" +
+  " var pencil = { scale: function () {}, translate: function () {}, drawImage: function () {} };" +
+  " var document = { createElement: function () { return { getContext: function () { return pencil; }, toDataURL: function () { return ''; } }; } };", NOW,
+  "var realSplit = ShelfScan.split; ShelfScan.split = function (p, o) { p.canvas = { width: 9, height: 9 }; return realSplit(p, o); };"]), spines);
+
+const answers = [...['new', 'have', 'similar', 'error', 'waiting', 'added', 'filled'].map((state) => ({ state })), { state: 'waiting', sent: true }];
+const sentBy = (script) => page([script], 'site/market.js', MARKET).run('(' + JSON.stringify(answers) + ').map(lineSettled)');
+is('a line is sent again or not, whichever book-list.js there is', [sentBy(read('site/book-list.js')), sentBy('var BookList = {};')],
+  Array(2).fill([false, true, false, false, false, true, true, true]));
+
+// Only the helpers may ask these of the other files.
+const without = (file, names) => names.reduce((text, name) => text.replace(piece(file, name), ''), read(file));
+check('nothing else asks for what an older file lacks', ![without('site/app.js', APP.slice(0, 4)), without('site/market.js', MARKET)]
+  .some((text) => /ShelfScan\.(on|after|START|EVENTS|STEPS)\b|BookList\.settled/.test(text)));
+
+/* ---- the OCR engine ---- */
+{
+  const { box, errors } = page([NOW], 'site/app.js', APP);
+  const Ocr = box.ShelfScan.Ocr;
+  const tags = [];
+  box.document = { createElement: () => ({}), head: { appendChild: (tag) => tags.push(tag) } };
+  const states = [Ocr.state];
+  await Ocr.load().catch(() => states.push('no engine'));
+  Ocr.configure({ script: 'ocr.js' });
+  states.push(Ocr.state);
+  const first = Ocr.load();
+  check('asked for twice, the engine is loaded once', first === Ocr.load() && tags.length === 1);
+  states.push(Ocr.state);
+  tags[0].onload(); // with nothing usable in it
+  await first.catch(() => states.push(Ocr.state));
+  box.Tesseract = { createWorker: async () => 'worker' };
+  const second = Ocr.load();
+  states.push(Ocr.state);
+  states.push(await second, Ocr.state);
+  check('it loads, fails, and loads again', same(states, ['absent', 'no engine', 'offered', 'loading', 'failed', 'loading', 'worker', 'ready']) && !errors.length, [states, errors]);
+}
+
+/* ---- the Worker's SQL ---- */
 // The Worker's SQL is in states.js. A status by any other name is a table's
 // that is not there: what became of a transfer or a refund.
 const files = fs.readdirSync(new URL('../workers/search/', import.meta.url)).filter((f) => /\.js$/.test(f) && f !== 'states.js');

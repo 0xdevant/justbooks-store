@@ -98,6 +98,27 @@
    * @typedef {{ [T in State<K>]: { to: T, from: readonly [Before<K, T> | T, ...(Before<K, T> | T)[]] } }[State<K>]} Event
    */
 
+  /**
+   * What is left of those lists F that may not have S in them. One that has
+   * "S or something else" may not, so each entry is looked at by itself.
+   * @template F
+   * @template {string} S
+   * @typedef {F extends readonly [infer H, ...infer R] ? [H] extends [S] ? never : Without<R, S> : F} Without
+   */
+  /**
+   * Those of the events V that cannot happen in S, or may not.
+   * @template V
+   * @template {string} S
+   * @typedef {V extends { from: infer F } ? [Without<F, S>] extends [never] ? never : V : V} Closed
+   */
+  /**
+   * Where a K may be when V happens to it. If V is one of several events, only
+   * where every one of them can happen: it is not known which it will be.
+   * @template {Kind} K
+   * @template V
+   * @typedef {{ [S in State<K>]: [Closed<V, S>] extends [never] ? S : never }[State<K>]} Source
+   */
+
   /** What each starts as. */
   var START = /** @satisfies {{ [K in Kind]: State<K> }} */ (/** @type {const} */ ({
     view: 'intro', ocr: 'absent', strip: 'pending', book: 'looking', cover: 'ready'
@@ -152,12 +173,14 @@
   /**
    * The state after `event` happened to a `kind` that is `now`. Nothing is
    * refused while the page runs: from a state that is not listed the reader
-   * still sees the last answer, and the console says what was missed.
+   * still sees the last answer, and the console says what was missed. Code
+   * with types has to know that `now` is one of those the event may come from.
    * @template {Kind} K
+   * @template {Event<K>} const V
    * @param {K} kind
-   * @param {Event<K>} event
-   * @param {State<K>} now
-   * @returns {State<K>}
+   * @param {V} event
+   * @param {Source<K, V>} now
+   * @returns {V['to']}
    */
   function after(kind, event, now) {
     if (/** @type {readonly string[]} */ (event.from).indexOf(now) === -1) console.error('scan: no ' + kind + " from '" + now + "' to '" + event.to + "'");
@@ -170,11 +193,13 @@
    * @template {keyof Events[K] & string} E
    * @param {K} kind
    * @param {E} event
-   * @param {State<K>} now
+   * @param {Source<K, Events[K][E]>} now
    * @returns {Events[K][E] extends { to: infer T } ? T : never}
    */
   function on(kind, event, now) {
-    return /** @type {any} */ (after(kind, /** @type {any} */ (EVENTS[kind][event]), now));
+    // TypeScript cannot look into a table by names it does not know yet. What
+    // is asked of the caller is in the types above.
+    return /** @type {any} */ (after(kind, /** @type {any} */ (EVENTS[kind][event]), /** @type {any} */ (now)));
   }
 
   var ShelfScan = {
@@ -377,7 +402,8 @@
         if (Ocr._loading) return Ocr._loading;
         if (!Ocr._config) return Promise.reject(new Error('no OCR engine configured'));
 
-        Ocr.state = on('ocr', 'load', Ocr.state);
+        // It has a config and nothing is loading, so it was offered or it failed.
+        if (Ocr.state === 'offered' || Ocr.state === 'failed') Ocr.state = on('ocr', 'load', Ocr.state);
         var config = Ocr._config;
 
         var loading = loadScript(config.script)
@@ -393,14 +419,14 @@
           })
           .then(function (worker) {
             Ocr._worker = worker;
-            Ocr.state = on('ocr', 'loaded', Ocr.state);
+            if (Ocr.state === 'loading') Ocr.state = on('ocr', 'loaded', Ocr.state);
             return worker;
           })
           .catch(function (err) {
             // A failure here is not a failure of the feature. The strips are
             // still there and still answerable by hand, so this is recorded
             // and surfaced as a missing convenience.
-            Ocr.state = on('ocr', 'broke', Ocr.state);
+            if (Ocr.state === 'loading') Ocr.state = on('ocr', 'broke', Ocr.state);
             Ocr.error = err;
             Ocr._loading = null;
             throw err;

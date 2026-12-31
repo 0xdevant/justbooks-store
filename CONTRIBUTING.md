@@ -95,12 +95,16 @@ one that must not.
   the state itself: the last value for a column wins.
 - On the site, `ShelfScan.on(kind, event, now)` gives the state after one of
   `EVENTS`. A step that is not listed is logged and still taken, so that a
-  reader is never stuck.
+  reader is never stuck. In a file that is type-checked, `now` has to be known
+  to be a state the event may come from.
+- `app.js` and `market.js` call it through `scanStep()` and `coverStep()`. The
+  browser may still hold an older `shelf-scan.js`, so these know by themselves
+  where each event leads. Add a new event there too: `test:states` compares.
 - `npm run typecheck` refuses a step that is not in the table in the files
   listed in `types/callers.json`. It downloads TypeScript the first time;
   nothing else needs it, and no build does.
 - `app.js` and `market.js` in `site/` are not type-checked. `test:states` looks
-  through their text for events that do not exist and states set without `on()`.
+  through their text for events that do not exist and states set without these.
 - SQL written by hand gets past the types. `test:states` finds the usual ways of
   writing it, and `test:market` checks each state the Worker writes in its tests.
 - What a request or a row holds is only text. Keep the check of it at run time,
