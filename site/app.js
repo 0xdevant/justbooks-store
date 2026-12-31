@@ -4131,7 +4131,7 @@
   var scan = {
     view: 'intro', // intro | busy | books | which | lost | strips
     job: 0,        // counts photos, so a late answer to an old one is ignored
-    photo: null,   // the photo as read; `prepared` is the smaller copy cut into strips
+    photo: null,   // the photo as read; prepared is the smaller copy cut into strips
     thumb: '',
     books: [],     // for a shelf: { read, rows, pick, sure, on, state }
     read: null,    // for one book: what was read off it
@@ -5431,7 +5431,7 @@
     var grid = document.getElementById('shelf-grid');
     var more = document.getElementById('shelf-more');
     var books = [];
-    var asked = 0; // how many of `ids` have been looked up
+    var asked = 0; // how many of ids have been looked up
     function draw(rows) {
       rows.forEach(function (row) {
         var el2 = card(row, []);

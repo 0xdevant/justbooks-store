@@ -66,6 +66,7 @@ Run `git sparse-checkout disable` to fetch them later. `npm run build:db` and
 | Photo and barcode matching | `npm run test:scan` |
 | Cover lookup | `npm run test:covers` |
 | The published manifest | `npm run test:manifest` |
+| `app.js`, `market.js`, `shelf-scan.js`, `book-list.js`, or how the site is published | `npm run test:strip` |
 | The phone app | see [app/README.md](app/README.md) |
 | Dataset years and Taiwan's monthly files | `npm run test:years`, `npm run test:ncl` |
 
@@ -122,6 +123,12 @@ rows read. Every search response reports its cost in the `x-rows-read` header.
 deploy after 10 minutes; one of 462 MB failed that way. The site is now about
 161 MiB before its generated pages, because `tools/publish-dir.sh` leaves out
 the `*.full.*.json` files.
+
+**Four scripts are published without their comments.** `tools/strip-comments.js`
+takes the comments with lines to themselves out of the copies of `app.js`,
+`market.js`, `shelf-scan.js` and `book-list.js`. The files in `site/` are what
+you edit and run. A backtick outside such a comment makes it leave the whole
+file as it is, and `test:strip` says so.
 
 **The database file in R2 is only a fallback.** Cloudflare does not cache files
 over 512 MB, and it is past that. This matters only when the API cannot be
