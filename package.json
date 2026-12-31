@@ -16,6 +16,7 @@
     "3ook": "node tools/fetch-3ook.js",
     "test:worker": "node workers/search/meter.test.mjs",
     "test:market": "node --no-warnings workers/search/market.test.mjs",
+    "test:mcp": "node --no-warnings workers/search/mcp.test.mjs",
     "test:books": "node --no-warnings workers/search/book.test.mjs",
     "test:states": "node --no-warnings tools/states.test.mjs",
     "test:editions": "node tools/editions.test.js",

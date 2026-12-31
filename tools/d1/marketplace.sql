@@ -433,6 +433,15 @@ DROP INDEX IF EXISTS idx_publisher_claims_admin;
 CREATE INDEX IF NOT EXISTS idx_publisher_claims_publisher ON publisher_claims(publisher, status);
 CREATE INDEX IF NOT EXISTS idx_publisher_claims_status ON publisher_claims(status, created_at);
 
+-- Claims to publishers' and authors' pages that were approved or refused, until
+-- the member has seen it: the dot on the site.
+CREATE TABLE IF NOT EXISTS claim_news (
+  claim TEXT PRIMARY KEY,                 -- publisher_claims.id or author_claims.id
+  uid TEXT NOT NULL,
+  at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_claim_news_uid ON claim_news(uid);
+
 -- What a publisher's admin set on its page. Kept under a recorded name, so that
 -- it stays with the books when tools/d1/publishers.js picks another main one.
 CREATE TABLE IF NOT EXISTS publisher_pages (
@@ -541,3 +550,33 @@ CREATE TABLE IF NOT EXISTS list_books (
 );
 CREATE INDEX IF NOT EXISTS idx_list_books_list ON list_books(list, id);
 CREATE INDEX IF NOT EXISTS idx_list_books_title ON list_books(title);
+
+-- AI apps that members connected to their account (workers/search/oauth.js),
+-- one row for each connection. Tokens and codes are kept as SHA-256 only.
+CREATE TABLE IF NOT EXISTS mcp_grants (
+  id TEXT PRIMARY KEY,
+  uid TEXT NOT NULL,
+  client_id TEXT NOT NULL,   -- the address of the app's own document, or 'app.…'
+  name TEXT NOT NULL,        -- as the app calls itself: nobody checked it
+  host TEXT NOT NULL,        -- the site it is on, '' for a program on a computer
+  scope TEXT NOT NULL,
+  redirect_uri TEXT NOT NULL,
+  challenge TEXT NOT NULL,   -- PKCE, S256
+  code_hash TEXT NOT NULL,
+  access_hash TEXT,          -- from here on NULL until the app collects its tokens
+  access_until TEXT,
+  old_access_hash TEXT,      -- the one before, for requests on their way: it runs out as it would have
+  old_access_until TEXT,
+  refresh_hash TEXT,
+  old_refresh_hash TEXT,     -- the one before, good for a minute more
+  created_at TEXT NOT NULL,
+  renewed_at TEXT NOT NULL,
+  day TEXT,                  -- the last day it was used (UTC), and how often then
+  n INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_mcp_grants_uid ON mcp_grants(uid);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_mcp_grants_code ON mcp_grants(code_hash);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_mcp_grants_access ON mcp_grants(access_hash);
+CREATE INDEX IF NOT EXISTS idx_mcp_grants_old_access ON mcp_grants(old_access_hash);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_mcp_grants_refresh ON mcp_grants(refresh_hash);
+CREATE INDEX IF NOT EXISTS idx_mcp_grants_old ON mcp_grants(old_refresh_hash);
