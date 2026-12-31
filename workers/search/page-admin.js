@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * The admins of publishers' and authors' pages: a member asks to run a page,
  * one of the shop's admins approves it, and from then on the member can set the
@@ -18,11 +19,15 @@ import Contacts from '../../tools/lib/contacts.js';
 import { allAuthorBooks, authorNamed, findAuthor } from './author.js';
 import { all, holes, orNone } from './chosen.js';
 import { addedSince, allPublisherBooks, publisherNamed } from './publisher.js';
+import { change, changeRow, CLAIM_DECISIONS, decide, decision } from './states.js';
 import { offensive } from './words.js';
 
 const NAMED = { publisher: publisherNamed, author: authorNamed };
 const BOOKS = { publisher: allPublisherBooks, author: allAuthorBooks };
 const KINDS = Object.keys(NAMED);
+const CLAIMS = /** @type {const} */ ({ publisher: 'publisher_claims', author: 'author_claims' });
+const LEFT = change('claim', ['open', 'approved'], 'ended');
+const PASSED_OVER = change('claim', 'open', 'refused');
 /* Whose pages have one admin at most. */
 const ONE_ADMIN = { publisher: false, author: true };
 
@@ -175,8 +180,8 @@ export async function addClaim(ctx, write, kind, id, input) {
 export async function dropClaim(ctx, write, kind, input) {
   const found = await find(ctx, kind, input[kind]);
   await write(ctx, kind + '.leave', kind + ':' + found.page.anchor, null, null, [
-    ctx.env.DB.prepare(`UPDATE ${kind}_claims SET status = 'ended', decided_at = ?, decided_by = ? WHERE uid = ? AND status IN ('open', 'approved')` +
-      ` AND ${kind} IN (${holes(found.names)})`).bind(now(), ctx.user.uid, ctx.user.uid, ...found.names),
+    ctx.env.DB.prepare(LEFT.sql(', decided_at = ?, decided_by = ?', 'uid = ? AND ',
+      ` AND ${kind} IN (${holes(found.names)})`, CLAIMS[kind])).bind(now(), ctx.user.uid, ctx.user.uid, ...found.names),
   ]);
   return answer(ctx, kind, found);
 }
@@ -252,6 +257,7 @@ export async function editPage(ctx, write, kind, id, input) {
   const { page, main } = found;
   const at = now();
   const before = { name: page.chosen, description: page.description, slug: page.slug, contacts: page.contacts };
+  /** @type {Record<string, any>} */
   const after = { ...before };
   const statements = [];
 
@@ -331,32 +337,30 @@ export async function listClaims(ctx) {
   return { claims: await Promise.all(claims.map(async (c) => ({ ...c, page: await shown(env, c.kind, c.recorded) }))) };
 }
 
-const DECISIONS = { approved: 'open', refused: 'open', ended: 'approved' };
-
 /** Approving one for an author refuses the others waiting for that page. */
 export async function decideClaim(ctx, write, id, input) {
   const { env, user } = ctx;
-  const to = String(input.status || '');
-  if (!Object.hasOwn(DECISIONS, to)) throw new ClaimError(400, 'status is approved, refused or ended');
+  const to = decision(CLAIM_DECISIONS, String(input.status || ''));
+  if (!to) throw new ClaimError(400, 'status is approved, refused or ended');
   const claim = await env.DB.prepare(
     KINDS.map((kind) => `SELECT '${kind}' AS kind, ${kind} AS recorded, status FROM ${kind}_claims WHERE id = ?1`).join(' UNION ALL ')
   ).bind(id).first();
   if (!claim) throw new ClaimError(404, 'no such claim');
-  if (claim.status !== DECISIONS[to]) throw new ClaimError(409, 'this claim was already dealt with');
+  const decided = decide(CLAIM_DECISIONS, to, claim.status);
+  if (!decided) throw new ClaimError(409, 'this claim was already dealt with');
   const { kind } = claim;
   const at = now();
   const statements = [
-    env.DB.prepare(`UPDATE ${kind}_claims SET status = ?, decided_at = ?, decided_by = ? WHERE id = ? AND status = ?`)
-      .bind(to, at, user.uid, id, claim.status),
+    changeRow(env.DB, 'claim', decided, ', decided_at = ?, decided_by = ?', [at, user.uid], 'id = ? AND ', [id], CLAIMS[kind]),
   ];
-  if (to === 'approved' && ONE_ADMIN[kind]) {
+  if (decided.to === 'approved' && ONE_ADMIN[kind]) {
     const found = await find(ctx, kind, claim.recorded);
     if (await adminOf(env, kind, found)) throw new ClaimError(409, 'this ' + kind + ' already has an admin');
-    statements.push(env.DB.prepare(`UPDATE ${kind}_claims SET status = 'refused', decided_at = ?, decided_by = ? WHERE status = 'open' AND id <> ?` +
-      ` AND ${kind} IN (${holes(found.names)})`).bind(at, user.uid, id, ...found.names));
+    statements.push(env.DB.prepare(PASSED_OVER.sql(', decided_at = ?, decided_by = ?', '',
+      ` AND id <> ? AND ${kind} IN (${holes(found.names)})`, CLAIMS[kind])).bind(at, user.uid, id, ...found.names));
   }
   try {
-    await write(ctx, kind + '.' + to, kind + ':' + claim.recorded, null, { claim: id }, statements);
+    await write(ctx, kind + '.' + decided.to, kind + ':' + claim.recorded, null, { claim: id }, statements);
   } catch (err) {
     // Another approval landed between the check and here.
     if (!/UNIQUE/i.test(String(err && err.message))) throw err;

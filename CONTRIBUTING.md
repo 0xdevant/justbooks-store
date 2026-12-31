@@ -59,6 +59,7 @@ Run `git sparse-checkout disable` to fetch them later. `npm run build:db` and
 |---|---|
 | Accounts, listings, orders, payments | `npm run test:market` |
 | Book pages and addresses | `npm run test:books` |
+| Steps of an order, payment, copy, claim, list or scan | `npm run test:states`, `npm run typecheck` |
 | Search in the Worker | `npm run test:worker` |
 | SF pickup points | `npm run test:sf` |
 | Publishers' book lists | `npm run test:list` |
@@ -78,6 +79,32 @@ the same files under `site/`, including `tokenize.js`, `derive.js`,
 `book-url.js`, `user-url.js` and `sf-points.js`. A search must be split into
 words exactly as the index was, or 香港 matches nothing. Change the shared file
 rather than making a copy, and check everything that uses it.
+
+**Every step between states is in a table.** Orders, copies, payments, claims,
+lists, accounts, reports and sold books take theirs from `STEPS` in
+`workers/search/states.js`, a photo scan from `STEPS` in `site/shelf-scan.js`.
+To add one, put it in the table, then in `types/` a line that must compile and
+one that must not.
+
+- In the Worker, `change(...).sql()` writes the whole `UPDATE` with the state it
+  sets and the one it asks for, `changeRow()` does so for a step known only once
+  the row is read, and `start()` names the state of a new row. `always()` and
+  `unguarded()` do not ask for the old state. `unguarded()` is only for the
+  few places that never did: do not add more.
+- On the site, `ShelfScan.on(kind, event, now)` gives the state after one of
+  `EVENTS`. A step that is not listed is logged and still taken, so that a
+  reader is never stuck.
+- `npm run typecheck` refuses a step that is not in the table in the files
+  listed in `types/callers.json`. It downloads TypeScript the first time;
+  nothing else needs it, and no build does.
+- `app.js` and `market.js` in `site/` are not type-checked. `test:states` looks
+  through their text for events that do not exist and states set without `on()`.
+- SQL written by hand gets past the types. `test:states` finds the usual ways of
+  writing it, and `test:market` checks each state the Worker writes in its tests.
+- What a request or a row holds is only text. Keep the check of it at run time,
+  and the state in the `WHERE`: that settles two requests at once.
+- Not in a table: invites and sign-in codes, where only the answers have types,
+  and Airwallex's own statuses, which are text.
 
 **Changing tokenisation means rebuilding the index.** The live index was built
 with the current rules.

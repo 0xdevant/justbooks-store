@@ -4312,7 +4312,7 @@
     if (none && Shelf.signedIn()) none.addEventListener('click', function (e) {
       e.preventDefault();
       var job = scan.job;
-      scan.view = 'busy';
+      scan.view = window.ShelfScan.on('view', 'none', scan.view);
       scan.busy = '正在查找這本書的資料…';
       redrawScan();
       lookOutside(scan.read).then(function (books) {
@@ -4522,21 +4522,21 @@
   /** Saves a book off the shelf that Open Library knows, and ticks it. */
   function addOutside(book) {
     var given = book.outside[book.edition || 0];
-    book.state = 'saving';
+    book.state = window.ShelfScan.on('book', 'save', book.state);
     renderFound();
     Market.addBook(given).then(function (row) {
-      if (!row) { book.state = ''; return; }
+      if (!row) { book.state = window.ShelfScan.on('book', 'saved', book.state); return; }
       book.rows = [mapSqlRow(row)];
       book.pick = 0;
       book.on = book.sure = true;
-      book.state = '';
-    }, function () { book.state = 'unsaved'; }).then(renderFound);
+      book.state = window.ShelfScan.on('book', 'saved', book.state);
+    }, function () { book.state = window.ShelfScan.on('book', 'unsaved', book.state); }).then(renderFound);
   }
 
   function lookAgain(book, text) {
     if (!text.trim()) return;
     book.typed = text;
-    book.state = 'looking';
+    book.state = window.ShelfScan.on('book', 'find', book.state);
     renderFound();
     findTyped(text).then(function (rows) {
       book.rows = rows;
@@ -4547,8 +4547,8 @@
     }).then(function (books) {
       book.outside = books;
       book.edition = 0;
-      book.state = '';
-    }, function () { book.state = 'failed'; }).then(renderFound);
+      book.state = window.ShelfScan.on('book', 'found', book.state);
+    }, function () { book.state = window.ShelfScan.on('book', 'unfound', book.state); }).then(renderFound);
   }
 
   function scanWorkHtml() {
@@ -4720,7 +4720,7 @@
     if (ocrButton) ocrButton.addEventListener('click', readStrip);
 
     document.getElementById('scan-skip').addEventListener('click', function () {
-      strip.state = 'skipped';
+      strip.state = window.ShelfScan.on('strip', 'skip', strip.state);
       advance();
     });
 
@@ -4728,7 +4728,7 @@
     if (undo) {
       undo.addEventListener('click', function () {
         if (strip.book) Shelf.remove(strip.book.id);
-        strip.state = 'pending';
+        strip.state = window.ShelfScan.on('strip', 'undo', strip.state);
         strip.book = null;
         renderScan();
       });
@@ -4800,7 +4800,7 @@
     if (!row) return;
     var strip = scan.strips[scan.current];
     if (!Shelf.add(row.id)) return;
-    strip.state = 'done';
+    strip.state = window.ShelfScan.on('strip', 'take', strip.state);
     strip.book = row;
     scan.taken.push(row.id);
     advance();
@@ -5018,7 +5018,7 @@
     var job = ++scan.job;
     var current = function () { return job === scan.job; };
     Object.assign(scan, {
-      view: 'busy', busy: '正在處理照片…', note: '', signIn: false, thumb: '', photo: null, prepared: null,
+      view: window.ShelfScan.on('view', 'photo', scan.view), busy: '正在處理照片…', note: '', signIn: false, thumb: '', photo: null, prepared: null,
       books: [], strips: [], read: null, rows: [], outside: [], given: null, saved: false, saving: false,
       selling: {}, taken: [], sells: {},
     });
@@ -5055,7 +5055,7 @@
   }
 
   function showLost(note) {
-    scan.view = 'lost';
+    scan.view = window.ShelfScan.on('view', 'lost', scan.view);
     scan.note = note;
     redrawScan();
   }
@@ -5134,15 +5134,15 @@
         if (match.sure) return openFound(match.rows[0]);
         if (!match.rows.length) return showNew(reads[0], match.outside);
         scan.rows = match.rows;
-        scan.view = 'which';
+        scan.view = window.ShelfScan.on('view', 'several', scan.view);
         redrawScan();
       });
     }
 
     scan.books = reads.map(function (read) {
-      return { read: read, rows: [], pick: 0, sure: false, on: false, state: 'looking' };
+      return { read: read, rows: [], pick: 0, sure: false, on: false, state: window.ShelfScan.START.book };
     });
-    scan.view = 'books';
+    scan.view = window.ShelfScan.on('view', 'shelf', scan.view);
     redrawScan();
     findSelling();
 
@@ -5155,8 +5155,8 @@
         book.rows = match.rows;
         book.outside = match.outside;
         book.sure = book.on = match.sure;
-        book.state = '';
-      }, function () { book.state = 'failed'; }).then(function () {
+        book.state = window.ShelfScan.on('book', 'found', book.state);
+      }, function () { book.state = window.ShelfScan.on('book', 'unfound', book.state); }).then(function () {
         if (current()) renderFound();
         return work();
       });
@@ -5170,7 +5170,7 @@
    * camera was opened from.
    */
   function openFound(row) {
-    scan.view = 'intro';
+    scan.view = window.ShelfScan.on('view', 'open', scan.view);
     if (el.scan.hidden) return;
     if (canList()) Market.photographed(row.id);
     history.replaceState(null, '', BookUrl.href(row));
@@ -5238,7 +5238,7 @@
     scan.rows = [];
     scan.outside = books;
     scan.given = books.length === 1 && read.isbn ? books[0] : null;
-    scan.view = 'lost';
+    scan.view = window.ShelfScan.on('view', 'lost', scan.view);
     redrawScan();
   }
 
@@ -5262,12 +5262,11 @@
 
   function cutStrips() {
     scan.strips = window.ShelfScan.split(scan.prepared, { sensitivity: scan.sensitivity }).map(function (strip) {
-      strip.state = 'pending';
       strip.book = null;
       strip.candidates = null;
       return strip;
     });
-    scan.view = 'strips';
+    scan.view = window.ShelfScan.on('view', 'cut', scan.view);
     scan.current = scan.strips.length ? 0 : -1;
     scan.note = scan.strips.length
       ? ''

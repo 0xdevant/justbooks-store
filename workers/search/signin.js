@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Our own sign-in email: a 6-digit code, in place of Firebase's email, which
  * can only carry a link. A link opens in the browser, not in the app or the
@@ -132,6 +133,8 @@ const ago = (ms) => new Date(Date.now() - ms).toISOString();
  * Emails a code. Returns { sent: true, id, minutes }, where `id`
  * is for the asking page to send back with the code; or { sent: false } if
  * this cannot send one, and the site then asks Firebase for its own email.
+ * @param {any} env @param {string} email
+ * @returns {Promise<{ sent: true, id: string, minutes: number } | { sent: false }>}
  */
 export async function sendCode(env, email) {
   if (!codesEnabled(env)) return { sent: false };
@@ -168,6 +171,8 @@ export async function sendCode(env, email) {
  * Checks a typed code. Returns { oobCode, email } for the page to sign in
  * with, { left } after a wrong one, or null if the code has expired, been
  * used or run out of tries.
+ * @param {any} env @param {string} id @param {string} code
+ * @returns {Promise<{ oobCode: string, email: string } | { left: number } | null>}
  */
 export async function checkCode(env, id, code) {
   if (!codesEnabled(env)) return null;
