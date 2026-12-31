@@ -135,7 +135,7 @@ export async function listReports(ctx) {
 export async function closeReport(ctx, write, id) {
   const { env, user } = ctx;
   await write(ctx, 'report.close', 'report:' + id, null, null, [
-    env.DB.prepare(CLOSED.sql(', closed_at = ?, closed_by = ?', 'id = ? AND '))
+    env.DB.prepare(CLOSED.sql(['closed_at = ?', 'closed_by = ?'], 'id = ? AND '))
       .bind(new Date().toISOString(), user.uid, id),
   ]);
   return { ok: true };

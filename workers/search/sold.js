@@ -70,7 +70,7 @@ export async function answerSold(env, uid, requestId, ids, choice, at) {
       .bind(uid, ...ids, requestId, uid));
   }
   statements.push(changeRow(env.DB, 'sold', { from: 'ask', to: choice },
-    ', at = ?', [at], 'request_id = ? AND uid = ? AND ', [requestId, uid]));
+    ['at = ?'], [at], 'request_id = ? AND uid = ? AND ', [requestId, uid]));
   await env.DB.batch(statements);
   return env.DB.prepare('SELECT state FROM sold_books WHERE request_id = ? AND uid = ?').bind(requestId, uid).first('state');
 }

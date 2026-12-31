@@ -60,7 +60,7 @@ async function record(env, p, refund, by) {
   const ref = 'airwallex:' + refund.id;
   if (ACCEPTED.includes(refund.status)) {
     await env.DB.batch([
-      env.DB.prepare(REFUNDED.sql(', settled_at = ?, settled_ref = ?, updated_at = ?', 'id = ? AND '))
+      env.DB.prepare(REFUNDED.sql(['settled_at = ?', 'settled_ref = ?', 'updated_at = ?'], 'id = ? AND '))
         .bind(at, ref, at, p.id),
       paymentNews(env, 'buyer', at, p.id, 'refunded', 'settled_at', by),
       log(env, 'payment.refunded', p, { status: 'refunded', ref }, at, 'refunded'),
@@ -74,7 +74,7 @@ async function record(env, p, refund, by) {
     console.error('refund failed', p.id, error);
     await env.DB.batch([
       // Accepted before, and failed after all: owed again.
-      env.DB.prepare(OWED_AGAIN.sql(', settled_at = NULL, settled_ref = NULL, updated_at = ?', 'id = ? AND ', ' AND settled_ref = ?'))
+      env.DB.prepare(OWED_AGAIN.sql(['settled_at = NULL', 'settled_ref = NULL', 'updated_at = ?'], 'id = ? AND ', ' AND settled_ref = ?'))
         .bind(at, p.id, ref),
       paymentNews(env, 'buyer', at, p.id, 'refund_due', 'updated_at', by),
       log(env, 'payment.refund_failed', p, { status: 'refund_due', ref }, at, 'refund_due'),

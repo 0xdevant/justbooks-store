@@ -86,6 +86,24 @@ const TABLES = /** @type {const} */ ({
   record: ['community_docs'],
   sold: ['sold_books'],
 });
+/**
+ * What else an UPDATE of each may set, as it is written in the SQL. The state
+ * is in none of them: SQLite keeps the last of two values for a column, so one
+ * put in here would win over the step that was checked.
+ */
+const ASSIGNMENTS = /** @satisfies {Record<Row, readonly string[]>} */ (/** @type {const} */ ({
+  order: ['updated_at = ?', 'updated_at = ?2'],
+  copy: ['condition = ?', 'price = ?', 'note = ?', "note = ''", 'district = NULL', 'updated_at = ?', 'updated_at = ?2'],
+  payment: [
+    'paid_at = ?', 'released_at = ?', 'settled_at = ?', 'settled_ref = ?', 'settled_at = NULL', 'settled_ref = NULL', 'updated_at = ?',
+  ],
+  claim: ['decided_at = ?', 'decided_by = ?'],
+  list: ['note = ?', 'news = 1', 'decided_at = ?', 'decided_by = ?'],
+  account: ['email = NULL', 'name = ?2', 'district = NULL', 'bio = NULL', 'phone = NULL', 'updated_at = ?', 'updated_at = ?3'],
+  report: ['closed_at = ?', 'closed_by = ?'],
+  record: ['updated_at = ?'],
+  sold: ['at = ?'],
+}));
 /** @param {Row} machine */
 const columnOf = (machine) => (machine === 'sold' ? 'state' : 'status');
 
@@ -136,6 +154,12 @@ const columnOf = (machine) => (machine === 'sold' ? 'state' : 'status');
  * @typedef {(typeof TABLES)[M] extends readonly [string] ? [] : [table: (typeof TABLES)[M][number]]} Table
  */
 
+/**
+ * What else an UPDATE may set, in the order of its question marks.
+ * @template {Row} M
+ * @typedef {readonly (typeof ASSIGNMENTS)[M][number][]} Assignments
+ */
+
 /** @typedef {State<'order'>} OrderStatus */
 /** @typedef {State<'copy'>} CopyStatus */
 /** @typedef {State<'payment'>} PaymentStatus */
@@ -172,7 +196,7 @@ export function start(machine, state) {
 /*
  * The UPDATEs. Each is written whole from one step, so that the state it sets
  * and the state it asks for cannot come from two different ones. `set` is what
- * else it sets, starting with a comma, and `where` what else it asks.
+ * else it sets, each one of ASSIGNMENTS, and `where` what else it asks.
  */
 
 /**
@@ -191,9 +215,9 @@ export function change(machine, from, to) {
   const column = columnOf(machine);
   const was = column + (all.length === 1 ? " = '" + all[0] + "'" : ' IN (' + all.map((s) => "'" + s + "'").join(', ') + ')');
   return {
-    /** @param {string} set @param {string} where @param {string} [after] @param {Table<M>} table */
+    /** @param {Assignments<M>} set @param {string} where @param {string} [after] @param {Table<M>} table */
     sql: (set, where, after = '', ...table) =>
-      'UPDATE ' + tableOf(machine, table) + ' SET ' + column + " = '" + to + "'" + set + ' WHERE ' + where + was + after,
+      'UPDATE ' + tableOf(machine, table) + ' SET ' + column + " = '" + to + "'" + setting(machine, set) + ' WHERE ' + where + was + after,
   };
 }
 
@@ -204,7 +228,7 @@ export function change(machine, from, to) {
  * @param {{ prepare(sql: string): { bind(...values: any[]): any } }} db
  * @param {M} machine
  * @param {Move<M>} move
- * @param {string} set
+ * @param {Assignments<M>} set
  * @param {any[]} values
  * @param {string} where
  * @param {any[]} ids
@@ -214,7 +238,7 @@ export function changeRow(db, machine, move, set, values, where, ids, ...table) 
   const { from, to } = /** @type {{ from: string, to: string }} */ (move);
   allow(machine, from, to);
   const column = columnOf(machine);
-  return db.prepare('UPDATE ' + tableOf(machine, table) + ' SET ' + column + ' = ?' + set + ' WHERE ' + where + column + ' = ?')
+  return db.prepare('UPDATE ' + tableOf(machine, table) + ' SET ' + column + ' = ?' + setting(machine, set) + ' WHERE ' + where + column + ' = ?')
     .bind(to, ...values, ...ids, from);
 }
 
@@ -224,7 +248,7 @@ export function changeRow(db, machine, move, set, values, where, ids, ...table) 
  * @template {Always<M>} T
  * @param {M} machine
  * @param {T} to
- * @param {string} set
+ * @param {Assignments<M>} set
  * @param {string} where
  * @param {Table<M>} table
  */
@@ -242,7 +266,7 @@ export function always(machine, to, set, where, ...table) {
  * @param {M} machine
  * @param {Before<M, T>} meant
  * @param {T} to
- * @param {string} set
+ * @param {Assignments<M>} set
  * @param {string} where
  * @param {Table<M>} table
  */
@@ -251,9 +275,20 @@ export function unguarded(machine, meant, to, set, where, ...table) {
   return bare(machine, to, set, where, table);
 }
 
-/** @param {Row} machine @param {string} to @param {string} set @param {string} where @param {readonly string[]} table */
+/** @param {Row} machine @param {string} to @param {readonly string[]} set @param {string} where @param {readonly string[]} table */
 function bare(machine, to, set, where, table) {
-  return 'UPDATE ' + tableOf(machine, table) + ' SET ' + columnOf(machine) + " = '" + to + "'" + set + ' WHERE ' + where;
+  return 'UPDATE ' + tableOf(machine, table) + ' SET ' + columnOf(machine) + " = '" + to + "'" + setting(machine, set) + ' WHERE ' + where;
+}
+
+/** @param {Row} machine @param {readonly string[]} set */
+function setting(machine, set) {
+  const allowed = /** @type {readonly string[]} */ (ASSIGNMENTS[machine]);
+  let sql = '';
+  for (const one of set) {
+    if (!allowed.includes(one)) throw new Error(machine + ': no assignment ' + one);
+    sql += ', ' + one;
+  }
+  return sql;
 }
 
 /** @param {Row} machine @param {readonly string[]} named */
@@ -346,6 +381,29 @@ export function copyPatch(status, wanted, keep) {
     case 'gone': return wanted === 'gone' ? { ok: true, how: 'nothing' } : { ok: false, why: 'unlisted' };
     default: return { ok: true, how: 'edit' };
   }
+}
+
+/** What a seller may write of a copy, each a column of `copies`. */
+export const COPY_EDITS = /** @type {const} */ (['condition', 'price', 'note']);
+
+/**
+ * One of those as an assignment, with its value to be bound.
+ * @template {typeof COPY_EDITS[number]} F
+ * @param {F} field
+ */
+export function copyEdit(field) {
+  return /** @type {const} */ (`${field} = ?`);
+}
+
+/** @typedef {'available' | 'gone'} ListedStatus what a seller may ask a copy of theirs to be */
+
+/**
+ * The status a seller asked for, or null if it is not theirs to set.
+ * @param {unknown} wanted
+ * @returns {ListedStatus | null}
+ */
+export function listedStatus(wanted) {
+  return wanted === 'available' || wanted === 'gone' ? wanted : null;
 }
 
 /* ------------------------------------------------------------------ payments */

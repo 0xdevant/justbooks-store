@@ -90,7 +90,9 @@ one that must not.
   sets and the one it asks for, `changeRow()` does so for a step known only once
   the row is read, and `start()` names the state of a new row. `always()` and
   `unguarded()` do not ask for the old state. `unguarded()` is only for the
-  few places that never did: do not add more.
+  few places that never did: do not add more. What else an `UPDATE` sets is a
+  list of `ASSIGNMENTS`, each as it is in the SQL. Add a new one there, never
+  the state itself: the last value for a column wins.
 - On the site, `ShelfScan.on(kind, event, now)` gives the state after one of
   `EVENTS`. A step that is not listed is logged and still taken, so that a
   reader is never stuck.

@@ -349,8 +349,8 @@ export async function hideBooks(env, ids) {
     const some = ids.slice(i, i + 90);
     const rows = await all(env, 'SELECT rowid, id, publisher, year, language FROM books WHERE id IN (' + holes(some) + ')', ...some);
     statements.push(
-      env.DB.prepare(always('record', 'hidden', ', updated_at = ?', 'id IN (' + holes(some) + ')')).bind(at, ...some),
-      env.DB.prepare(always('copy', 'hidden', ', updated_at = ?', 'book_id IN (' + holes(some) + ')')).bind(at, ...some),
+      env.DB.prepare(always('record', 'hidden', ['updated_at = ?'], 'id IN (' + holes(some) + ')')).bind(at, ...some),
+      env.DB.prepare(always('copy', 'hidden', ['updated_at = ?'], 'book_id IN (' + holes(some) + ')')).bind(at, ...some),
       ...coversOfBooks(env, some)
     );
     if (!rows.length) continue;

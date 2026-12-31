@@ -1957,7 +1957,18 @@ env.OPEN_SIGNUP = '';
   await open(S, s6);
   await open(S, s7);
 
+  // A copy that is said to stay on sale, with and without something to edit.
   const second = await list(0);
+  const kept = () => db.prepare('SELECT status, price, note FROM copies WHERE id = ?').get(second);
+  const logged = () => { const x = db.prepare("SELECT before, after FROM revisions WHERE action = 'copy.update' AND target = ? ORDER BY seq DESC").get('copy:' + second); return x && x.before + x.after; };
+  r = await call('PATCH', '/api/copies/' + second, S, { status: 'available', note: '有書衣' });
+  check('edited and kept on sale', r.status === 200 && r.json.copy.status === 'available' && r.json.copy.note === '有書衣' && kept().note === '有書衣' &&
+    kept().status === 'available' && logged() === '{"note":"","status":"available"}{"note":"有書衣","status":"available"}', [r, kept(), logged()]);
+  r = await call('PATCH', '/api/copies/' + second, S, { status: 'available' });
+  check('nothing but kept on sale', r.status === 200 && r.json.copy.status === 'available' && kept().status === 'available' &&
+    logged() === '{"status":"available"}{"status":"available"}', [r, logged()]);
+  r = await call('PATCH', '/api/copies/' + second, S, { status: 'availble', note: 'x' });
+  check('a status that is neither changes nothing', r.status === 400 && kept().note === '有書衣' && kept().status === 'available', r);
   const cancelled = await buy(second);
   await open(S, cancelled);
   await act(Y, cancelled, 'cancel');

@@ -4,6 +4,7 @@ import { paymentNews } from '../workers/search/news.js';
 import { note } from '../workers/search/refunds.js';
 import { checkCode, sendCode } from '../workers/search/signin.js';
 import { answerSold } from '../workers/search/sold.js';
+import type { CopyEdit } from '../workers/search/market.js';
 import { added, filled } from '../workers/search/states.js';
 import BookList from '../site/book-list.js';
 import ShelfScan from '../site/shelf-scan.js';
@@ -50,6 +51,13 @@ on('book', 'photo', '');
 // @ts-expect-error nor such a state to be in
 on('book', 'save', 'lost');
 const saving: 'saving' = on('book', 'save', '');
+
+/* ---- what a seller changes of a copy ---- */
+const withdrawn: CopyEdit = { price: null, status: 'gone' };
+// @ts-expect-error misspelt
+const relisted: CopyEdit = { status: 'availble' };
+// @ts-expect-error not theirs to set
+const reserved: CopyEdit = { status: 'reserved' };
 
 /* ---- signing in ---- */
 const mail = await sendCode(env, '');

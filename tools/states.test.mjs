@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import {
-  added, always, change, changeRow, CLAIM_DECISIONS, copyPatch, decide, decision, filled, inviteOf, LIST_DECISIONS, orderAction, orderMove, paymentLanded, refundTrouble,
+  added, always, change, changeRow, CLAIM_DECISIONS, COPY_EDITS, copyEdit, copyPatch, decide, decision, filled, inviteOf, LIST_DECISIONS, listedStatus, orderAction, orderMove, paymentLanded, refundTrouble,
   sent, SETTLEMENTS, start, step, unguarded,
 } from '../workers/search/states.js';
 
@@ -29,28 +29,44 @@ const throws = (run, why = /no step from/) => { try { run(); return false; } cat
 
 /* ---- as SQL ---- */
 const is = (name, got, want) => check(name, same(got, want), got);
-is('a step as SQL', change('order', 'accepted', 'cancelled').sql(', updated_at = ?', 'id = ? AND '),
+is('a step as SQL', change('order', 'accepted', 'cancelled').sql(['updated_at = ?'], 'id = ? AND '),
   "UPDATE requests SET status = 'cancelled', updated_at = ? WHERE id = ? AND status = 'accepted'");
-is('from several states, and with more to ask', change('copy', ['available', 'reserved'], 'gone').sql('', '', ' AND uid = ?'),
+is('from several states, and with more to ask', change('copy', ['available', 'reserved'], 'gone').sql([], '', ' AND uid = ?'),
   "UPDATE copies SET status = 'gone' WHERE status IN ('available', 'reserved') AND uid = ?");
-is('without a guard', [always('copy', 'hidden', '', 'id = ?'), unguarded('account', 'active', 'suspended', ', updated_at = ?', 'uid = ?')],
+is('without a guard', [always('copy', 'hidden', [], 'id = ?'), unguarded('account', 'active', 'suspended', ['updated_at = ?'], 'uid = ?')],
   ["UPDATE copies SET status = 'hidden' WHERE id = ?", "UPDATE users SET status = 'suspended', updated_at = ? WHERE uid = ?"]);
-is('in the table that is named', change('claim', 'open', 'ended').sql('', '', '', 'author_claims'), "UPDATE author_claims SET status = 'ended' WHERE status = 'open'");
+is('in the table that is named', change('claim', 'open', 'ended').sql([], '', '', 'author_claims'), "UPDATE author_claims SET status = 'ended' WHERE status = 'open'");
 
 const db = { prepare: (sql) => ({ bind: (...values) => [sql, values] }) };
 is('with its states bound, in the order of the question marks',
-  changeRow(db, 'payment', { from: 'paid', to: 'refunded' }, ', settled_at = ?, settled_ref = ?', ['now', 'ref'], 'id = ? AND ', ['p1']),
+  changeRow(db, 'payment', { from: 'paid', to: 'refunded' }, ['settled_at = ?', 'settled_ref = ?'], ['now', 'ref'], 'id = ? AND ', ['p1']),
   ['UPDATE payments SET status = ?, settled_at = ?, settled_ref = ? WHERE id = ? AND status = ?', ['refunded', 'now', 'ref', 'p1', 'paid']]);
-is('a sold book has a state', changeRow(db, 'sold', { from: 'ask', to: 'keep' }, '', [], '', []), ['UPDATE sold_books SET state = ? WHERE state = ?', ['keep', 'ask']]);
-is('and a claim its table', changeRow(db, 'claim', { from: 'open', to: 'approved' }, '', [], '', [], 'publisher_claims')[0], 'UPDATE publisher_claims SET status = ? WHERE status = ?');
+is('a sold book has a state', changeRow(db, 'sold', { from: 'ask', to: 'keep' }, [], [], '', []), ['UPDATE sold_books SET state = ? WHERE state = ?', ['keep', 'ask']]);
+is('and a claim its table', changeRow(db, 'claim', { from: 'open', to: 'approved' }, [], [], '', [], 'publisher_claims')[0], 'UPDATE publisher_claims SET status = ? WHERE status = ?');
 
 check('a step that is not there throws, for code without types', throws(() => change('order', 'posted', 'cancelled')) &&
-  throws(() => change('order', ['accepted', 'posted'], 'cancelled')) && throws(() => always('copy', 'available', '', '')) &&
-  throws(() => unguarded('account', 'suspended', 'active', '', '')) && throws(() => changeRow(db, 'payment', { from: 'refund_due', to: 'paid_out' }, '', [], '', [])) &&
+  throws(() => change('order', ['accepted', 'posted'], 'cancelled')) && throws(() => always('copy', 'available', [], '')) &&
+  throws(() => unguarded('account', 'suspended', 'active', [], '')) && throws(() => changeRow(db, 'payment', { from: 'refund_due', to: 'paid_out' }, [], [], '', [])) &&
   throws(() => step('payment', 'refund_due', 'paid_out')) && throws(() => step('order', 'constructor', 'accepted')));
 check('nor from no state at all', throws(() => change('order', [], 'cancelled')));
-check('nor in a table without the state', [undefined, 'users'].every((t) => throws(() => change('claim', 'open', 'ended').sql('', '', '', t), /no table/)) &&
-  throws(() => always('copy', 'hidden', '', '', 'users'), /no table/));
+check('nor in a table without the state', [undefined, 'users'].every((t) => throws(() => change('claim', 'open', 'ended').sql([], '', '', t), /no table/)) &&
+  throws(() => always('copy', 'hidden', [], '', 'users'), /no table/));
+// SQLite keeps the last of two values for a column, so this would win.
+const again = (column) => [[column + " = 'x'"], [column + ' = ?'], ['updated_at = ?', column + ' = ?'], ['updated_at = ?, ' + column + " = 'x'"], [column.toUpperCase() + ' = ?'], ', ' + column + ' = ?'];
+const setters = [
+  ['status', (set) => change('payment', 'payout_due', 'paid_out').sql(set, 'id = ?')],
+  ['status', (set) => changeRow(db, 'payment', { from: 'paid', to: 'refunded' }, set, ['paid_out'], '', [])],
+  ['state', (set) => changeRow(db, 'sold', { from: 'ask', to: 'keep' }, set, ['remove'], '', [])],
+  ['status', (set) => always('copy', 'gone', set, 'id = ?')],
+  ['status', (set) => unguarded('account', 'active', 'suspended', set, 'uid = ?')],
+];
+const passed = setters.flatMap(([column, run], i) => again(column).filter((set) => !throws(() => run(set), /no assignment/)).map((set) => [i, set]));
+check('what else is set is never the state again', !passed.length, passed);
+const allowed = [.../'([^']+ = [^']*(?:'')?)'|"([^"]+)"/g[Symbol.matchAll](/const ASSIGNMENTS = [\s\S]*?\n\}\)\);/.exec(read('workers/search/states.js'))[0])].map((m) => m[1] || m[2]);
+check('nor is it among what may be set', allowed.length > 25 && !allowed.some((one) => /stat(e|us)|,/i.test(one)), allowed);
+is('what a seller writes of a copy', changeRow(db, 'copy', { from: 'available', to: 'gone' }, [...COPY_EDITS.map(copyEdit), 'updated_at = ?'], ['good', 5, 'n', 'now'], 'id = ? AND ', ['c1']),
+  ['UPDATE copies SET status = ?, condition = ?, price = ?, note = ?, updated_at = ? WHERE id = ? AND status = ?', ['gone', 'good', 5, 'n', 'now', 'c1', 'available']]);
+is('and the two states they may ask for', ['available', 'gone', 'availble', 'reserved', 'hidden', '', null, ['gone']].map(listedStatus), ['available', 'gone', null, null, null, null, null, null]);
 check('a new row has a state to start in', start('order', 'accepted') === 'accepted' && start('list', 'approved') === 'approved' &&
   throws(() => start('order', 'asked'), /none starts as/) && throws(() => start('payment', 'paid'), /none starts as/));
 

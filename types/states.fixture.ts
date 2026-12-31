@@ -3,10 +3,10 @@
  * under @ts-expect-error compiles after all, or if any other line does not.
  */
 import {
-  added, always, change, changeRow, CLAIM_DECISIONS, copyPatch, decide, decision, filled, inviteOf, LIST_DECISIONS, orderMove, paymentLanded, refundTrouble, sent,
+  added, always, change, changeRow, CLAIM_DECISIONS, copyEdit, copyPatch, decide, decision, filled, inviteOf, LIST_DECISIONS, listedStatus, orderMove, paymentLanded, refundTrouble, sent,
   SETTLEMENTS, start, step, unguarded,
 } from '../workers/search/states.js';
-import type { HaveLine, Move, NewLine, Next, OrderMove, PaymentStatus, RefundAttempt } from '../workers/search/states.js';
+import type { HaveLine, ListedStatus, Move, NewLine, Next, OrderMove, PaymentStatus, RefundAttempt } from '../workers/search/states.js';
 
 type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
 const same = <A, B>(_: Same<A, B>) => {};
@@ -28,7 +28,7 @@ step('order', 'asked', 'posted');
 // @ts-expect-error no such state
 step('order', 'accepted', 'shipped');
 // @ts-expect-error not from every state, so it needs a guard
-always('order', 'cancelled', '', 'id = ?');
+always('order', 'cancelled', [], 'id = ?');
 
 /* ---- what each side may do ---- */
 same<OrderMove<'accept'>, { ok: true, action: 'accept', role: 'seller', from: 'asked', to: 'accepted' }>(true);
@@ -59,10 +59,10 @@ orderMove('refund', 'seller', status);
 orderMove('cancel', 'admin', status);
 
 /* ---- copies ---- */
-always('copy', 'gone', '', 'id = ?');
-always('copy', 'hidden', '', 'id = ?');
+always('copy', 'gone', [], 'id = ?');
+always('copy', 'hidden', [], 'id = ?');
 // @ts-expect-error a hidden or sold copy does not come back
-always('copy', 'available', '', 'id = ?');
+always('copy', 'available', [], 'id = ?');
 // @ts-expect-error
 change('copy', 'hidden', 'available');
 // @ts-expect-error
@@ -74,6 +74,17 @@ if (patch.ok) {
   // @ts-expect-error no such outcome
   if (patch.how === 'relist') patch;
 }
+
+const wanted = listedStatus(status);
+if (wanted) {
+  const listed: 'available' | 'gone' = wanted;
+  // @ts-expect-error misspelt
+  if (wanted === 'availble') wanted;
+}
+// @ts-expect-error misspelt
+const misspelt: ListedStatus = 'availble';
+// @ts-expect-error a seller does not reserve their own copy
+const byOrder: ListedStatus = 'reserved';
 
 /* ---- payments ---- */
 change('payment', 'paid', 'payout_due');
@@ -105,54 +116,80 @@ change('order', some, 'cancelled');
 
 /* ---- as an UPDATE: both ends of one step ---- */
 const PAID_OUT = change('payment', 'payout_due', 'paid_out');
-PAID_OUT.sql(', updated_at = ?', 'id = ? AND ');
+PAID_OUT.sql(['updated_at = ?'], 'id = ? AND ');
 // @ts-expect-error neither end can be taken from it, to be put beside another's
 PAID_OUT.set;
 // @ts-expect-error
 PAID_OUT.was;
 // @ts-expect-error the table comes from the machine
-PAID_OUT.sql('', '', '', 'copies');
-change('claim', 'open', 'refused').sql('', '', '', 'author_claims');
+PAID_OUT.sql([], '', '', 'copies');
+change('claim', 'open', 'refused').sql([], '', '', 'author_claims');
 // @ts-expect-error claims are in two tables, so it has to be named
-change('claim', 'open', 'refused').sql('', '', '');
+change('claim', 'open', 'refused').sql([], '', '');
 // @ts-expect-error and be one of them
-change('claim', 'open', 'refused').sql('', '', '', 'payments');
+change('claim', 'open', 'refused').sql([], '', '', 'payments');
 // @ts-expect-error lines are in no table
 change('line', 'new', 'added');
 
 /* ---- the same with the states bound ---- */
 const at = '';
-changeRow(db, 'payment', paymentLanded(status), ', paid_at = ?', [at], 'id = ? AND ', ['p1']);
-changeRow(db, 'payment', { from: 'pending', to: 'refund_due' }, '', [], '', []);
+changeRow(db, 'payment', paymentLanded(status), ['paid_at = ?'], [at], 'id = ? AND ', ['p1']);
+changeRow(db, 'payment', { from: 'pending', to: 'refund_due' }, [], [], '', []);
 // @ts-expect-error a payment still pending is not paid out
-changeRow(db, 'payment', { from: 'pending', to: 'paid_out' }, '', [], '', []);
+changeRow(db, 'payment', { from: 'pending', to: 'paid_out' }, [], [], '', []);
 // @ts-expect-error an order's move is not a payment's
-changeRow(db, 'payment', { from: 'accepted', to: 'cancelled' }, '', [], '', []);
+changeRow(db, 'payment', { from: 'accepted', to: 'cancelled' }, [], [], '', []);
 // @ts-expect-error nor is one made of two halves
-changeRow(db, 'payment', { from: payment, to: 'refunded' }, '', [], '', []);
+changeRow(db, 'payment', { from: payment, to: 'refunded' }, [], [], '', []);
 // @ts-expect-error each may be right, but not together
 const mixed: Move<'payment'> = { from: 'refund_due', to: 'paid_out' };
 const moved = orderMove('cancel', 'buyer', status);
 // @ts-expect-error it may have been refused
-changeRow(db, 'order', moved, '', [], '', []);
+changeRow(db, 'order', moved, [], [], '', []);
 if (moved.ok) {
-  changeRow(db, 'order', moved, '', [], '', []);
+  changeRow(db, 'order', moved, [], [], '', []);
   // @ts-expect-error an order's move does not change its copy
-  changeRow(db, 'copy', moved, '', [], '', []);
+  changeRow(db, 'copy', moved, [], [], '', []);
 }
 const byHand = decide(SETTLEMENTS, decision(SETTLEMENTS, status)!, status);
-if (byHand) changeRow(db, 'payment', byHand, '', [], '', []);
+if (byHand) changeRow(db, 'payment', byHand, [], [], '', []);
 const claimed = decide(CLAIM_DECISIONS, 'approved', status);
 if (claimed) {
-  changeRow(db, 'claim', claimed, '', [], '', [], 'publisher_claims');
+  changeRow(db, 'claim', claimed, [], [], '', [], 'publisher_claims');
   // @ts-expect-error which of the two tables
-  changeRow(db, 'claim', claimed, '', [], '', []);
+  changeRow(db, 'claim', claimed, [], [], '', []);
 }
 
+/* ---- what else it sets: never the state again ---- */
+const edited = (['condition', 'price', 'note'] as const).map((k) => copyEdit(k));
+changeRow(db, 'copy', { from: 'available', to: 'gone' }, [...edited, 'updated_at = ?'], ['good', 1, '', at], 'id = ? AND ', ['c1']);
+// @ts-expect-error the status is not one of the fields a seller writes
+copyEdit('status');
+// @ts-expect-error
+PAID_OUT.sql(["status = 'refunded'"], 'id = ? AND ');
+// @ts-expect-error not after one that is right either
+PAID_OUT.sql(['updated_at = ?', 'status = ?'], 'id = ? AND ');
+// @ts-expect-error nor inside one
+PAID_OUT.sql(["updated_at = ?, status = 'refunded'"], 'id = ? AND ');
+// @ts-expect-error nor as text that nobody has read
+PAID_OUT.sql([status], 'id = ? AND ');
+// @ts-expect-error
+PAID_OUT.sql(', updated_at = ?', 'id = ? AND ');
+// @ts-expect-error
+changeRow(db, 'payment', { from: 'paid', to: 'refunded' }, ['status = ?'], ['paid_out'], '', []);
+// @ts-expect-error
+changeRow(db, 'sold', { from: 'ask', to: 'keep' }, ['state = ?'], ['remove'], '', []);
+// @ts-expect-error
+always('copy', 'gone', ["status = 'available'"], 'id = ?');
+// @ts-expect-error
+unguarded('account', 'active', 'suspended', ["status = 'active'"], 'uid = ?');
+// @ts-expect-error a column of another table
+always('copy', 'gone', ['paid_at = ?'], 'id = ?');
+
 /* ---- with no guard ---- */
-unguarded('account', 'active', 'suspended', '', 'uid = ?');
+unguarded('account', 'active', 'suspended', [], 'uid = ?');
 // @ts-expect-error the step that is meant has to be one
-unguarded('account', 'suspended', 'active', '', 'uid = ?');
+unguarded('account', 'suspended', 'active', [], 'uid = ?');
 
 /* ---- how a row starts ---- */
 start('payment', 'pending');
@@ -212,7 +249,7 @@ if (to) {
 }
 const list = decide(LIST_DECISIONS, 'refused', status);
 if (list) {
-  unguarded('list', list.from, list.to, '', 'id = ?');
+  unguarded('list', list.from, list.to, [], 'id = ?');
   // @ts-expect-error a list whose books are in cannot be refused
   const not: 'approved' = list.from;
 }

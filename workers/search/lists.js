@@ -256,14 +256,14 @@ export async function decideList(ctx, write, newId, id, input) {
   if (decided.to === 'refused') {
     const note = String(input.note || '').trim().slice(0, NOTE_CHARS);
     await write(ctx, 'list.refuse', 'list:' + id, null, { note }, [
-      env.DB.prepare(unguarded('list', decided.from, decided.to, ', note = ?, news = 1, decided_at = ?, decided_by = ?', 'id = ?')).bind(note, at, user.uid, id),
+      env.DB.prepare(unguarded('list', decided.from, decided.to, ['note = ?', 'news = 1', 'decided_at = ?', 'decided_by = ?'], 'id = ?')).bind(note, at, user.uid, id),
       env.DB.prepare('DELETE FROM list_books WHERE list = ?').bind(id),
     ]);
     return { left: 0 };
   }
   if (decided.from === 'open') {
     await write(ctx, 'list.approve', 'list:' + id, null, null, [
-      env.DB.prepare(unguarded('list', decided.from, decided.to, ', decided_at = ?, decided_by = ?', 'id = ?')).bind(at, user.uid, id),
+      env.DB.prepare(unguarded('list', decided.from, decided.to, ['decided_at = ?', 'decided_by = ?'], 'id = ?')).bind(at, user.uid, id),
     ]);
   }
   return publish(ctx, newId, list);
@@ -303,7 +303,7 @@ async function publish(ctx, newId, list) {
  * next one waits again. */
 export function hideList(env, id) {
   return [
-    env.DB.prepare(unguarded('list', 'approved', 'hidden', ', decided_at = ?', 'id = ?')).bind(now(), id),
+    env.DB.prepare(unguarded('list', 'approved', 'hidden', ['decided_at = ?'], 'id = ?')).bind(now(), id),
     env.DB.prepare('DELETE FROM list_books WHERE list = ?').bind(id),
   ];
 }

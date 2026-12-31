@@ -193,7 +193,7 @@ export async function addClaim(ctx, write, kind, id, input) {
 export async function dropClaim(ctx, write, kind, input) {
   const found = await find(ctx, kind, input[kind]);
   await write(ctx, kind + '.leave', kind + ':' + found.page.anchor, null, null, [
-    ctx.env.DB.prepare(LEFT.sql(', decided_at = ?, decided_by = ?', 'uid = ? AND ',
+    ctx.env.DB.prepare(LEFT.sql(['decided_at = ?', 'decided_by = ?'], 'uid = ? AND ',
       ` AND ${kind} IN (${holes(found.names)})`, CLAIMS[kind])).bind(now(), ctx.user.uid, ctx.user.uid, ...found.names),
     ctx.env.DB.prepare(`DELETE FROM claim_news WHERE uid = ? AND claim IN (SELECT id FROM ${kind}_claims WHERE uid = ? AND ${kind} IN (${holes(found.names)}))`)
       .bind(ctx.user.uid, ctx.user.uid, ...found.names),
@@ -366,12 +366,12 @@ export async function decideClaim(ctx, write, id, input) {
   const { kind } = claim;
   const at = now();
   const statements = [
-    changeRow(env.DB, 'claim', decided, ', decided_at = ?, decided_by = ?', [at, user.uid], 'id = ? AND ', [id], CLAIMS[kind]),
+    changeRow(env.DB, 'claim', decided, ['decided_at = ?', 'decided_by = ?'], [at, user.uid], 'id = ? AND ', [id], CLAIMS[kind]),
   ];
   if (decided.to === 'approved' && ONE_ADMIN[kind]) {
     const found = await find(ctx, kind, claim.recorded);
     if (await adminOf(env, kind, found)) throw new ClaimError(409, 'this ' + kind + ' already has an admin');
-    statements.push(env.DB.prepare(PASSED_OVER.sql(', decided_at = ?, decided_by = ?', '',
+    statements.push(env.DB.prepare(PASSED_OVER.sql(['decided_at = ?', 'decided_by = ?'], '',
       ` AND id <> ? AND ${kind} IN (${holes(found.names)})`, CLAIMS[kind])).bind(at, user.uid, id, ...found.names));
   }
   // Last, so that it finds what the others changed: every claim decided here,
