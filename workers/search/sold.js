@@ -11,11 +11,13 @@ import { changeRow, start } from './states.js';
 
 /** @typedef {import('./states.js').SaleChoice} SaleChoice */
 
-/** 'remove' or 'keep', or '' while they have not chosen.
+/** 'remove' or 'keep', or '' while they have not chosen. The column takes any
+ * text, so what is neither counts as not chosen: they are asked, and the row
+ * is left as it is until they answer.
  * @returns {Promise<SaleChoice | ''>} */
 export async function afterSale(env, uid) {
   const choice = await env.DB.prepare('SELECT choice FROM after_sale WHERE uid = ?').bind(uid).first('choice');
-  return choice || '';
+  return choice === 'remove' || choice === 'keep' ? choice : '';
 }
 
 /** The statement that remembers a choice, or forgets it when it is ''. */

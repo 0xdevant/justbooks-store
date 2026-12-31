@@ -1938,6 +1938,25 @@ env.OPEN_SIGNUP = '';
   await call('DELETE', '/api/me/shelf/' + encodeURIComponent('hkpl-2025:1'), S);
   check('one they took off themselves is not asked about', await says(s5) === 'null/undefined', await says(s5));
 
+  // The column takes any text: one that is neither is as good as none.
+  const odd = (choice) => db.prepare("INSERT OR REPLACE INTO after_sale VALUES ('news-seller', ?, '2026')").run(choice);
+  const stored = () => (db.prepare("SELECT choice FROM after_sale WHERE uid = 'news-seller'").get() || {}).choice;
+  const statusOf = (order) => db.prepare('SELECT status FROM requests WHERE id = ?').get(order).status;
+  odd('later');
+  const s6 = await sell();
+  check('an unknown choice, not on the shelf: received, and nothing asked', statusOf(s6) === 'received' && await says(s6) === 'null/undefined' &&
+    await chosen() === '' && stored() === 'later', [statusOf(s6), await says(s6), stored()]);
+  await put(S);
+  const s7 = await sell();
+  check('on the shelf: received, asked, and nothing lost', statusOf(s7) === 'received' && await says(s7) === 'ask/ask' && await has1(S) &&
+    await chosen() === '' && stored() === 'later', [statusOf(s7), await says(s7), stored()]);
+  r = await answer(s7, 'keep');
+  check('and the answer takes its place', r.json.sold === 'keep' && stored() === 'keep' && await has1(S), r);
+  await call('PATCH', '/api/me', S, { after_sale: '' });
+  await call('DELETE', '/api/me/shelf/' + encodeURIComponent('hkpl-2025:1'), S);
+  await open(S, s6);
+  await open(S, s7);
+
   const second = await list(0);
   const cancelled = await buy(second);
   await open(S, cancelled);
@@ -1996,6 +2015,23 @@ env.OPEN_SIGNUP = '';
   await call('POST', '/api/admin/payouts/' + row().id, S, { done: 'paid_out', ref: 'x' });
   check('an admin who pays themselves is not told', row().status === 'paid_out' && await both() === '0/0', await both());
   env.ADMIN_UIDS = env.ADMIN_UIDS.replace(',news-seller', '');
+
+  // The money moves on too, whatever the choice says.
+  for (const [choice, shelved, says1] of [['later', false, 'null/undefined'], ['later', true, 'ask/ask'], ['keep', true, 'keep/keep'], ['remove', true, 'remove/remove']]) {
+    odd(choice);
+    if (shelved) await put(S);
+    const order = await buy(await list(50));
+    await call('POST', '/api/requests/' + order + '/pay', Y);
+    const payment = () => db.prepare('SELECT * FROM payments WHERE request_id = ?').get(order);
+    aw.intents[payment().intent_id].status = 'SUCCEEDED';
+    await call('GET', '/api/requests/' + order + '/pay', Y);
+    const before = payment().status;
+    await act(S, order, 'posted');
+    r = await act(Y, order, 'received');
+    check('received with the choice ' + choice + (shelved ? '' : ', not on the shelf') + ': the seller is owed', r.status === 200 && before === 'paid' &&
+      statusOf(order) === 'received' && payment().status === 'payout_due' && await says(order) === says1 && stored() === choice &&
+      await has1(S) === (shelved && choice !== 'remove'), [r, before, payment().status, await says(order)]);
+  }
   env.OPEN_SIGNUP = '';
 }
 
